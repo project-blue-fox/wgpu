@@ -1097,11 +1097,8 @@ bitflags_array! {
         ///
         ///      - `[[early_fragment_tests]]` (MSL 1.2+)
         ///
-<<<<<<< HEAD
         ///      - `[earlydepthstencil]` (HLSL)
         ///
-=======
->>>>>>> 2375b1cd8 (feat(metal, msl-out) Support for SHADER_EARLY_DEPTH_TEST on Metal (#10625))
         ///   2. Provide a conservative depth specifier that allows an additional early
         ///      depth test under certain conditions:
         ///
@@ -1111,21 +1108,15 @@ bitflags_array! {
         ///
         ///      - `[[depth(greater/less)]]` (MSL, any version)
         ///
-<<<<<<< HEAD
         ///      - `SV_Depth<GreaterEqual/LessEqual>` (HLSL), for pipelines that are not
         ///        multisampled. Multisampled pipelines use an unrestricted `SV_Depth` instead.
         ///
-=======
->>>>>>> 2375b1cd8 (feat(metal, msl-out) Support for SHADER_EARLY_DEPTH_TEST on Metal (#10625))
         /// See [`EarlyDepthTest`] for more details.
         ///
         /// Supported platforms:
         /// - Vulkan
         /// - Metal (with MSL 1.2+)
-<<<<<<< HEAD
         /// - DX12
-=======
->>>>>>> 2375b1cd8 (feat(metal, msl-out) Support for SHADER_EARLY_DEPTH_TEST on Metal (#10625))
         /// - GLES 3.1+
         ///
         /// This is a native only feature.
