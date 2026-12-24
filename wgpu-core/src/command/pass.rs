@@ -10,7 +10,7 @@ use crate::device::{Device, DeviceError, MissingFeatures};
 use crate::pipeline::LateSizedBufferGroup;
 use crate::resource::{DestroyedResourceError, Labeled, ParentDevice, QuerySet};
 use crate::track::{ResourceUsageCompatibilityError, UsageScope};
-use crate::{api_log, binding_model};
+use crate::{api_log, binding_model, FastHashSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::str;
@@ -52,11 +52,26 @@ pub(crate) struct PassState<'scope, 'snatch_guard, 'cmd_enc> {
 
     pub(crate) binder: Binder,
 
+    /// The bind groups whose memory init actions this pass has registered.
+    pub(crate) init_registered: RegisteredBindGroups,
+
     pub(crate) temp_offsets: Vec<u32>,
 
     pub(crate) dynamic_offset_count: usize,
 
     pub(crate) string_offset: usize,
+}
+
+/// A set of bind groups by address. The pass's commands keep every one of them alive, so no address
+/// is used twice while the set lives.
+#[derive(Default)]
+pub(crate) struct RegisteredBindGroups(FastHashSet<usize>);
+
+impl RegisteredBindGroups {
+    /// Whether `bind_group` is new to the set, which it joins.
+    fn first_time<T>(&mut self, bind_group: &Arc<T>) -> bool {
+        self.0.insert(Arc::as_ptr(bind_group) as usize)
+    }
 }
 
 pub(crate) fn set_bind_group<E>(
@@ -147,22 +162,27 @@ pub(super) fn flush_bindings_helper(state: &mut PassState) -> Result<(), Destroy
     let pipeline_layout = state.binder.pipeline_layout.as_ref().unwrap();
 
     for (i, bind_group, dynamic_offsets) in entries {
-        state.base.buffer_memory_init_actions.extend(
-            bind_group.buffer_init_actions.iter().filter_map(|action| {
-                action
-                    .buffer
-                    .initialization_status
-                    .read()
-                    .check_action(action)
-            }),
-        );
-        for action in bind_group.texture_init_actions.iter() {
-            state.pending_discard_init_fixups.extend(
-                state
-                    .base
-                    .texture_memory_actions
-                    .register_init_action(action),
+        // Once per pass: a bind group with thousands of textures that is bound again and again would
+        // lock and check each of them every time, only to register the same actions once more. Within
+        // a pass nothing discards a texture that a bind group of the pass can read.
+        if state.init_registered.first_time(bind_group) {
+            state.base.buffer_memory_init_actions.extend(
+                bind_group.buffer_init_actions.iter().filter_map(|action| {
+                    action
+                        .buffer
+                        .initialization_status
+                        .read()
+                        .check_action(action)
+                }),
             );
+            for action in bind_group.texture_init_actions.iter() {
+                state.pending_discard_init_fixups.extend(
+                    state
+                        .base
+                        .texture_memory_actions
+                        .register_init_action(action),
+                );
+            }
         }
 
         let used_resource = bind_group
@@ -394,4 +414,19 @@ pub(crate) fn insert_debug_marker(state: &mut PassState, string_data: &[u8], len
         }
     }
     state.string_offset += len;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bind_group_counts_once_however_often_it_is_bound() {
+        let (a, b) = (Arc::new(1u32), Arc::new(1u32));
+        let mut registered = RegisteredBindGroups::default();
+        assert!(registered.first_time(&a));
+        assert!(registered.first_time(&b), "equal content, another group");
+        assert!(!registered.first_time(&a));
+        assert!(!registered.first_time(&a.clone()));
+    }
 }
