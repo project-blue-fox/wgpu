@@ -2379,6 +2379,7 @@ pub(super) fn encode_render_pass(
                 pending_discard_init_fixups,
                 scope: device.new_usage_scope(),
                 binder: Binder::new(),
+                init_registered: Default::default(),
 
                 temp_offsets: Vec::new(),
                 dynamic_offset_count: 0,
