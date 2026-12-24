@@ -74,21 +74,6 @@ impl RegisteredBindGroups {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_bind_group_counts_once_however_often_it_is_bound() {
-        let (a, b) = (Arc::new(1u32), Arc::new(1u32));
-        let mut registered = RegisteredBindGroups::default();
-        assert!(registered.first_time(&a));
-        assert!(registered.first_time(&b), "equal content, another group");
-        assert!(!registered.first_time(&a));
-        assert!(!registered.first_time(&a.clone()));
-    }
-}
-
 pub(crate) fn set_bind_group<E>(
     state: &mut PassState,
     device: &Arc<Device>,
@@ -429,4 +414,19 @@ pub(crate) fn insert_debug_marker(state: &mut PassState, string_data: &[u8], len
         }
     }
     state.string_offset += len;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bind_group_counts_once_however_often_it_is_bound() {
+        let (a, b) = (Arc::new(1u32), Arc::new(1u32));
+        let mut registered = RegisteredBindGroups::default();
+        assert!(registered.first_time(&a));
+        assert!(registered.first_time(&b), "equal content, another group");
+        assert!(!registered.first_time(&a));
+        assert!(!registered.first_time(&a.clone()));
+    }
 }
