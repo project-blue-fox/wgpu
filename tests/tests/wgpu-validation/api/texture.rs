@@ -687,3 +687,72 @@ fn transient_invalid_storeop() {
       Some("Color attachment with `TRANSIENT_ATTACHMENT` usage can only be used with `LoadOp::Clear` or `LoadOp::DontCare` (if it is available) and  `StoreOp::Discard`. Operations `(Clear(Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }), Store)` were provided")
     );
 }
+
+/// A large `write_texture` on one thread must not hold up the writes of another: its staging buffer is
+/// allocated and filled before the device's locks are taken.
+#[test]
+fn write_texture_fills_its_staging_buffer_without_blocking_other_writes() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    let (device, queue) = wgpu::Device::noop(&wgpu::DeviceDescriptor::default());
+    let size = wgpu::Extent3d {
+        width: 4096,
+        height: 4096,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 16,
+        usage: wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let bytes_per_row = size.width * 16;
+    let data = vec![1u8; bytes_per_row as usize * size.height as usize];
+
+    let started = AtomicBool::new(false);
+    let finished = AtomicBool::new(false);
+    let (texture_write, longest_buffer_write) = std::thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            started.store(true, Ordering::Release);
+            let start = Instant::now();
+            queue.write_texture(
+                texture.as_image_copy(),
+                &data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bytes_per_row),
+                    rows_per_image: None,
+                },
+                size,
+            );
+            finished.store(true, Ordering::Release);
+            start.elapsed()
+        });
+        while !started.load(Ordering::Acquire) {
+            std::hint::spin_loop();
+        }
+        let mut longest = Duration::ZERO;
+        while !finished.load(Ordering::Acquire) {
+            let start = Instant::now();
+            queue.write_buffer(&buffer, 0, &[0; 16]);
+            longest = longest.max(start.elapsed());
+            std::thread::sleep(Duration::from_micros(200));
+        }
+        (writer.join().unwrap(), longest)
+    });
+    assert!(
+        longest_buffer_write < texture_write / 2,
+        "a buffer write took {longest_buffer_write:?} beside a texture write of {texture_write:?}"
+    );
+}
